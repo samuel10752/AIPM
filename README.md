@@ -7,6 +7,13 @@ falha.
 
 ![Painel do AIPM](assets/painel.png)
 
+## Demonstração em vídeo
+
+Um minuto e vinte percorrendo o painel, o cadastro de um provedor, o roteamento, os logs e as
+configurações — clique na imagem para abrir o vídeo:
+
+[![Assista à demonstração](assets/painel.png)](assets/demo.mp4)
+
 ## O que ele faz
 
 | Recurso | Como funciona |
