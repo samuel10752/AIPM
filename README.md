@@ -9,9 +9,10 @@ falha.
 
 ## Demonstração em vídeo
 
-Cadastrando um provedor — preset, chave e salvar (o GIF roda sozinho):
+Visão geral em 15 segundos — o painel, o cadastro de um provedor e a fila de roteamento
+(o GIF roda sozinho):
 
-![Cadastro de provedor no AIPM](assets/demo.gif)
+![Painel, cadastro de provedor e roteamento no AIPM](assets/demo.gif)
 
 O vídeo completo tem **1min19, com narração**, e passa pelo painel, roteamento, monitoramento, logs
 e configurações: **[assistir em assets/demo.mp4](assets/demo.mp4)**.
