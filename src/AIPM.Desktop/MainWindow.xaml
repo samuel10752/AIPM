@@ -1,0 +1,1027 @@
+﻿<Window x:Class="AIPM.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AIPM.Desktop"
+        xmlns:vm="clr-namespace:AIPM.Desktop.ViewModels"
+        xmlns:conv="clr-namespace:AIPM.Desktop.Converters"
+        Title="AIPM — AI Provider Manager" Height="840" Width="1320"
+        MinHeight="660" MinWidth="1040"
+        Icon="Assets/AIPM.ico"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BackgroundBrush}"
+        Style="{StaticResource {x:Type Window}}">
+    <Window.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+        <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
+        <conv:BoolToColorConverter x:Key="BoolToColor" />
+        <conv:ProviderInitialsConverter x:Key="Initials" />
+        <conv:ProviderBrandBrushConverter x:Key="BrandBrush" />
+        <conv:BoolToSimNaoConverter x:Key="SimNao" />
+
+        <!-- Cartão de KPI reutilizado nas telas -->
+        <Style x:Key="MetricValue" TargetType="TextBlock" BasedOn="{StaticResource KpiValue}" />
+
+        <!--
+            Selo do provedor: iniciais sobre o gradiente do tema.
+            Grid e não StackPanel: StackPanel dá largura infinita ao filho e o
+            TextTrimming nunca entraria em ação — o nome longo era cortado no
+            seco em vez de virar "Provedor Long…".
+        -->
+        <DataTemplate x:Key="ProviderCellByName">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource ProviderBadge}"
+                        Background="{Binding Name, Converter={StaticResource BrandBrush}}">
+                    <TextBlock Style="{StaticResource ProviderBadgeText}"
+                               Text="{Binding Name, Converter={StaticResource Initials}}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding Name}" Style="{StaticResource ProviderName}"
+                           Margin="9,0,0,0" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ProviderCellByProvider">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource ProviderBadge}"
+                        Background="{Binding Provider, Converter={StaticResource BrandBrush}}">
+                    <TextBlock Style="{StaticResource ProviderBadgeText}"
+                               Text="{Binding Provider, Converter={StaticResource Initials}}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding Provider}" Style="{StaticResource ProviderName}"
+                           Margin="9,0,0,0" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ProviderCellByProviderName">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource ProviderBadge}"
+                        Background="{Binding ProviderName, Converter={StaticResource BrandBrush}}">
+                    <TextBlock Style="{StaticResource ProviderBadgeText}"
+                               Text="{Binding ProviderName, Converter={StaticResource Initials}}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding ProviderName}" Style="{StaticResource ProviderName}"
+                           Margin="9,0,0,0" />
+            </Grid>
+        </DataTemplate>
+
+        <!-- Texto de célula com reticências: DataGridTextColumn corta no seco. -->
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
+
+    <!--
+        A cor do texto vem do Style="{StaticResource {x:Type Window}}" declarado
+        acima, que aplica o estilo base do tema a esta janela (o WPF não aplica
+        estilo implícito a tipo derivado — por isso ele é pedido na mão).
+        TextBlock não tem cor própria: herda do ancestral mais próximo.
+    -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="58" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ================= Barra superior ================= -->
+        <Border Grid.Row="0" Background="{StaticResource SidebarBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="224" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="18,0,0,0"
+                            VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource AccentGradient}">
+                        <TextBlock Text="AI" Foreground="White" FontWeight="Bold" FontSize="12"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="AIPM" FontSize="14" FontWeight="Bold" />
+                        <TextBlock Text="AI Provider Manager" FontSize="10"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Status do gateway -->
+                <StackPanel x:Name="HeaderBar" Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="0,0,18,0">
+                    <Border Style="{StaticResource Pill}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
+                                     Fill="{Binding GatewayRunning, Converter={StaticResource BoolToColor}}" />
+                            <TextBlock Text="{Binding GatewayStatusText}" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="  ·  http://127.0.0.1:8765" FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ================= Navegação + conteúdo ================= -->
+        <TabControl x:Name="MainTabs" Grid.Row="1" SelectionChanged="MainTabs_SelectionChanged">
+
+            <!-- ============================ Dashboard ============================ -->
+            <TabItem Header="Dashboard" Tag="&#xE80F;">
+                <Grid Margin="26,24,26,22">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="160" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                        <TextBlock Text="Dashboard" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Visão rápida do gateway local, dos provedores e do consumo recente."
+                                   Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        <!-- Se a leitura do banco falhar, o Dashboard mostra o motivo em vez
+                             de parecer que não há provedor nem requisição nenhuma. -->
+                        <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="6"
+                                Background="#332A1E00" BorderBrush="{StaticResource WarningBrush}"
+                                BorderThickness="1"
+                                Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="Não consegui ler o banco do AIPM" FontWeight="SemiBold"
+                                           Foreground="{StaticResource WarningBrush}" />
+                                <TextBlock Text="{Binding Error}" Style="{StaticResource Caption}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- KPIs: colunas em estrela, então encolhem junto com a janela -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="REQUISIÇÕES RECENTES" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding TotalRequests}" Style="{StaticResource MetricValue}" />
+                                <TextBlock Text="últimas 1000 chamadas" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="FALHAS" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding TotalFailures}" Style="{StaticResource MetricValue}"
+                                           Foreground="{StaticResource DangerBrush}" />
+                                <TextBlock Text="erros e fallbacks" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="4" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="PROVEDORES" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding ProviderCount}" Style="{StaticResource MetricValue}"
+                                           Foreground="{StaticResource AccentHoverBrush}" />
+                                <TextBlock Text="cadastrados no gateway" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Gateway -->
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="170" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Gateway local" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Endereço" Style="{StaticResource Caption}" Width="90" />
+                                    <TextBlock Text="http://127.0.0.1:8765" Style="{StaticResource Mono}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Chave local" Style="{StaticResource Caption}" Width="90" />
+                                    <TextBlock Text="{Binding LocalKeyMasked}" Style="{StaticResource Mono}" />
+                                </StackPanel>
+                                <TextBlock Text="Só loopback. A chave é exigida em toda chamada (Bearer ou x-api-key)."
+                                           Style="{StaticResource Caption}" Margin="0,12,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Margin="16,0,0,0">
+                                <Button Content="Atualizar" Command="{Binding RefreshCommand}"
+                                        Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" />
+                                <Button Content="Trocar API" Click="OpenApiSwitcher_Click"
+                                        Style="{StaticResource PrimaryButton}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Saúde: a tabela fica com a sobra de altura da janela -->
+                    <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Saúde dos provedores" Style="{StaticResource SectionTitle}"
+                                       Margin="18,16,18,10" />
+
+                            <Border Grid.Row="1" Margin="18,0,18,18" Padding="16" VerticalAlignment="Top"
+                                    Background="{StaticResource SurfaceElevatedBrush}" CornerRadius="8"
+                                    Visibility="{Binding HasProviders, Converter={StaticResource InverseBoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="Nenhum provedor cadastrado ainda." FontWeight="SemiBold" />
+                                    <TextBlock Text="Vá em Provedores, digite a URL base e a chave, e salve."
+                                               Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding HealthRows}" IsReadOnly="True"
+                                      AutoGenerateColumns="False" BorderThickness="0,1,0,0"
+                                      Visibility="{Binding HasProviders, Converter={StaticResource BoolToVisibility}}">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="PROVEDOR" Width="*" MinWidth="170"
+                                                            CellTemplate="{StaticResource ProviderCellByName}" />
+                                    <DataGridCheckBoxColumn Header="DISPONÍVEL" Binding="{Binding Available}" Width="110" />
+                                    <DataGridTextColumn Header="CIRCUITO" Binding="{Binding Circuit}" Width="110" />
+                                    <DataGridTextColumn Header="FALHAS SEGUIDAS" Binding="{Binding ConsecutiveFailures}" Width="140" />
+                                    <!-- {0:0}: a média é double e sai com ruído de ponto flutuante
+                                         ("1574,6000000000001 ms") sem o formato. -->
+                                    <DataGridTextColumn Header="LATÊNCIA MÉDIA" Binding="{Binding LatencyMs, StringFormat={}{0:0} ms}" Width="140" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================ Provedores ============================ -->
+            <TabItem Header="Provedores" Tag="&#xE71D;">
+                <!--
+                    Duas colunas em janela larga e empilhado em janela estreita.
+                    As duas colunas lado a lado param de caber por volta de 1180 px
+                    (a lista e o formulário têm mínimos de ~340 px cada), então o
+                    código alterna o leiaute em UpdateProvidersLayout.
+                -->
+                <Grid x:Name="ProvidersLayout" Margin="26,24,26,22">
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="ProvRowHeader" Height="Auto" />
+                        <RowDefinition x:Name="ProvRowList" Height="*" />
+                        <RowDefinition x:Name="ProvRowEditor" Height="0" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="ProvColList" Width="*" MinWidth="290" />
+                        <ColumnDefinition x:Name="ProvColGap" Width="18" />
+                        <ColumnDefinition x:Name="ProvColEditor" Width="*" MinWidth="320" MaxWidth="400" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel x:Name="ProvHeader" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,16">
+                        <TextBlock Text="Provedores" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Cada provedor tem protocolo próprio; o gateway traduz na entrada e na saída."
+                                   Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <Border x:Name="ProvList" Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Padding="0">
+                        <DataGrid x:Name="ProvidersGrid" ItemsSource="{Binding Providers}" IsReadOnly="True"
+                                  AutoGenerateColumns="False" BorderThickness="0"
+                                  SelectionChanged="ProvidersGrid_SelectionChanged">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="NOME" Width="1.4*" MinWidth="150"
+                                                        CellTemplate="{StaticResource ProviderCellByName}" />
+                                <DataGridTextColumn Header="URL" Binding="{Binding BaseUrl}" Width="*" MinWidth="110"
+                                                    ElementStyle="{StaticResource CellText}" />
+                                <DataGridTextColumn Header="PROTOCOLO" Binding="{Binding ProtocolLabel}" Width="140" />
+                                <DataGridTextColumn Header="PRIORIDADE" Binding="{Binding Priority}" Width="90" />
+                                <DataGridCheckBoxColumn Header="ATIVO" Binding="{Binding IsEnabled}" Width="65" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+
+                    <Border x:Name="ProvEditor" Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Editar / novo provedor" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="PRESETS" Style="{StaticResource FieldLabel}" Margin="0,0,0,6" />
+                                <WrapPanel>
+                                    <Button Command="{Binding ApplyAnthropicPresetCommand}"
+                                            Style="{StaticResource SecondaryButton}" Margin="0,0,8,8">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="20" Height="20" CornerRadius="6" VerticalAlignment="Center"
+                                                    Background="{StaticResource BrandGenericBrush}">
+                                                <TextBlock Style="{StaticResource ProviderBadgeText}" Text="AN" FontSize="9" />
+                                            </Border>
+                                            <TextBlock Text="Anthropic" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding ApplyOpenAiPresetCommand}"
+                                            Style="{StaticResource SecondaryButton}" Margin="0,0,8,8">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="20" Height="20" CornerRadius="6" VerticalAlignment="Center"
+                                                    Background="{StaticResource BrandGenericBrush}">
+                                                <TextBlock Style="{StaticResource ProviderBadgeText}" Text="OA" FontSize="9" />
+                                            </Border>
+                                            <TextBlock Text="OpenAI" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+
+                                <TextBlock Text="NOME" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+
+                                <TextBlock Text="URL BASE" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding BaseUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="{Binding ProtocolHint}" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,6,0,0" />
+
+                                <!--
+                                    O protocolo continua sem campo: é deduzido da URL base.
+                                    O modelo voltou como lista — mas agora com os modelos que
+                                    o próprio provedor anuncia em GET /v1/models, não com os
+                                    nomes digitados à mão que existiam antes.
+                                -->
+                                <TextBlock Text="PRIORIDADE" Style="{StaticResource FieldLabel}" />
+                                <TextBox Text="{Binding Priority, UpdateSourceTrigger=PropertyChanged}"
+                                         MaxWidth="160" HorizontalAlignment="Left" />
+
+                                <TextBlock Text="MODELO PRINCIPAL" Style="{StaticResource FieldLabel}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" IsEditable="True"
+                                              ItemsSource="{Binding Models}"
+                                              Text="{Binding PrimaryModel, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="1" Content="Buscar" Command="{Binding LoadModelsCommand}"
+                                            Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="{Binding ModelsHint}" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
+
+                                <TextBlock Text="CHAVE DE API" Style="{StaticResource FieldLabel}" />
+                                <!--
+                                    Dois controles no mesmo lugar: o PasswordBox aceita a
+                                    chave digitada e a mostra como bolinhas; o TextBox
+                                    aberto revela a chave salva. O "Mostrar" troca um pelo
+                                    outro sem mexer no leiaute.
+                                -->
+                                <Grid>
+                                    <PasswordBox x:Name="ApiKeyBox" PasswordChanged="ApiKeyPasswordChanged"
+                                                 Visibility="{Binding RevealKey, Converter={StaticResource InverseBoolToVisibility}}" />
+                                    <TextBox Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="Consolas"
+                                             Visibility="{Binding RevealKey, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
+                                <CheckBox Content="Mostrar chave" IsChecked="{Binding RevealKey}"
+                                          Margin="0,8,0,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Text="{Binding KeyHint}" Style="{StaticResource Caption}"
+                                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                                <WrapPanel Margin="0,18,0,0">
+                                    <Button Content="Salvar" Command="{Binding SaveCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" />
+                                    <Button Content="Testar" Command="{Binding TestCommand}"
+                                            Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" />
+                                    <Button Content="Novo" Command="{Binding NewCommand}"
+                                            Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" />
+                                    <Button Content="Excluir" Command="{Binding DeleteCommand}"
+                                            Style="{StaticResource DangerButton}" Margin="0,0,0,8" />
+                                </WrapPanel>
+
+                                <TextBlock Text="{Binding Status}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================ Roteamento ============================ -->
+            <TabItem Header="Roteamento" Tag="&#xE8AB;">
+                <Grid Margin="26,24,26,22">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="160" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                        <TextBlock Text="Roteamento" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Como o gateway escolhe o provedor para cada requisição."
+                                   Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Regra atual" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                            <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" />
+                            <CheckBox IsChecked="{Binding AutoFailover}" Margin="0,10,0,0"
+                                      Content="Trocar de provedor sozinho quando cair ou estourar o limite" />
+                            <TextBlock Text="Vale também no modo manual: o provedor ativo continua sendo o primeiro, e os outros entram como reserva — na hora, sem esperar o Retry-After."
+                                       Style="{StaticResource Caption}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MinWidth="190" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" MinWidth="190" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" MinWidth="190" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Modo" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <ComboBox ItemsSource="{Binding Source={x:Static vm:RoutingViewModel.ModeOptions}}"
+                                          SelectedValuePath="Value" SelectedValue="{Binding Mode}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding ModeDescription}" Style="{StaticResource Caption}"
+                                           Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Estratégia" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <ComboBox ItemsSource="{Binding Source={x:Static vm:RoutingViewModel.StrategyOptions}}"
+                                          SelectedValuePath="Value" SelectedValue="{Binding Strategy}"
+                                          IsEnabled="{Binding IsAutomatic}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding StrategyDescription}" Style="{StaticResource Caption}"
+                                           Margin="0,10,0,0" IsEnabled="{Binding IsAutomatic}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="4" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Tentativas" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <ComboBox ItemsSource="{Binding Source={x:Static vm:RoutingViewModel.MaxAttemptsOptions}}"
+                                          SelectedItem="{Binding MaxAttempts}" />
+                                <TextBlock Text="Quantas vezes o gateway tenta antes de desistir (1 a 10)."
+                                           Style="{StaticResource Caption}" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!--
+                        PROVEDOR POR PROGRAMA: o gateway identifica quem chamou (ver
+                        ClientIdentity) e aqui cada origem pode ir para um provedor
+                        diferente. Sem escolha, a origem segue a regra de cima.
+                    -->
+                    <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Provedor por programa" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="O gateway reconhece de onde veio a requisição. Escolha um provedor por programa — sem escolha, ele segue a regra acima."
+                                       Style="{StaticResource Caption}" Margin="0,4,0,12" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Origins}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="190" />
+                                                <ColumnDefinition Width="*" MinWidth="180" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Origin}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Description}" Style="{StaticResource Caption}"
+                                                           FontSize="11" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                      ItemsSource="{Binding Options}" SelectedValuePath="Id"
+                                                      SelectedValue="{Binding ProviderId}">
+                                                <!-- ItemTemplate explícito: com DisplayMemberPath o
+                                                     template do tema mostrava o ToString do record. -->
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Ordem de fallback (prévia)" Style="{StaticResource SectionTitle}"
+                                       Margin="18,16,18,10" />
+
+                            <Border Grid.Row="1" Margin="18,0,18,18" Padding="16" VerticalAlignment="Top"
+                                    Background="{StaticResource SurfaceElevatedBrush}" CornerRadius="8"
+                                    Visibility="{Binding HasFallbackChain, Converter={StaticResource InverseBoolToVisibility}}">
+                                <TextBlock Text="Nenhum provedor cadastrado ainda. Cadastre o primeiro na aba Provedores."
+                                           Style="{StaticResource Caption}" />
+                            </Border>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding FallbackChain}" IsReadOnly="True"
+                                      AutoGenerateColumns="False" BorderThickness="0,1,0,0"
+                                      Visibility="{Binding HasFallbackChain, Converter={StaticResource BoolToVisibility}}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="#" Binding="{Binding Position}" Width="55" />
+                                    <DataGridTemplateColumn Header="PROVEDOR" Width="*" MinWidth="150"
+                                                            CellTemplate="{StaticResource ProviderCellByName}" />
+                                    <DataGridTextColumn Header="PRIORIDADE" Binding="{Binding Priority}" Width="110" />
+                                    <DataGridCheckBoxColumn Header="ATIVO" Binding="{Binding IsEnabled}" Width="80" />
+                                    <DataGridTextColumn Header="PROTOCOLO" Binding="{Binding Protocol}" Width="*" MinWidth="150"
+                                                        ElementStyle="{StaticResource CellText}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button Content="Salvar roteamento" Command="{Binding SaveCommand}"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" />
+                        <Button Content="Atualizar ordem" Command="{Binding RefreshCommand}"
+                                Style="{StaticResource SecondaryButton}" />
+                        <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Margin="14,0,0,0"
+                                   TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================ Monitoramento ============================ -->
+            <TabItem Header="Monitoramento" Tag="&#xE9D9;">
+                <Grid Margin="26,24,26,22">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="160" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                        <TextBlock Text="Monitoramento" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Consumo das últimas 1000 requisições registradas."
+                                   Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="REQUISIÇÕES" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding TotalRequests}" Style="{StaticResource MetricValue}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="TOKENS DE ENTRADA" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding TotalInputTokens}" Style="{StaticResource MetricValue}"
+                                           Foreground="{StaticResource AccentHoverBrush}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="4" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="TOKENS DE SAÍDA" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding TotalOutputTokens}" Style="{StaticResource MetricValue}"
+                                           Foreground="{StaticResource SuccessBrush}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="6" Style="{StaticResource KpiCard}">
+                            <StackPanel>
+                                <TextBlock Text="FALHAS" Style="{StaticResource KpiLabel}" />
+                                <TextBlock Text="{Binding Failures}" Style="{StaticResource MetricValue}"
+                                           Foreground="{StaticResource DangerBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Uso por provedor" Style="{StaticResource SectionTitle}"
+                                       Margin="18,16,18,10" />
+
+                            <Border Grid.Row="1" Padding="18,30" VerticalAlignment="Top"
+                                    Visibility="{Binding HasUsage, Converter={StaticResource InverseBoolToVisibility}}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="Nada registrado ainda" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="O consumo aparece depois da primeira requisição pelo gateway."
+                                               Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding UsageByProvider}" IsReadOnly="True"
+                                      AutoGenerateColumns="False" BorderThickness="0,1,0,0"
+                                      Visibility="{Binding HasUsage, Converter={StaticResource BoolToVisibility}}">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="PROVEDOR" Width="*" MinWidth="160"
+                                                            CellTemplate="{StaticResource ProviderCellByProvider}" />
+                                    <DataGridTextColumn Header="REQUISIÇÕES" Binding="{Binding Requests}" Width="120" />
+                                    <DataGridTextColumn Header="TOKENS ENTRADA" Binding="{Binding InputTokens}" Width="140" />
+                                    <DataGridTextColumn Header="TOKENS SAÍDA" Binding="{Binding OutputTokens}" Width="140" />
+                                    <DataGridTextColumn Header="FALHAS" Binding="{Binding Failures}" Width="90" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <Button Grid.Row="3" Content="Atualizar" Command="{Binding RefreshCommand}"
+                            Style="{StaticResource SecondaryButton}" Margin="0,14,0,0" HorizontalAlignment="Left" />
+                </Grid>
+            </TabItem>
+
+            <!-- ============================ Logs ============================ -->
+            <TabItem Header="Logs" Tag="&#xE8A5;">
+                <Grid Margin="26,24,26,22">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Logs" Style="{StaticResource Heading}" />
+                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button Content="Atualizar" Command="{Binding RefreshCommand}"
+                                Style="{StaticResource SecondaryButton}"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Estado vazio: sem isso a tabela em branco parece defeito. -->
+                    <Border Grid.Row="1" Style="{StaticResource Card}" VerticalAlignment="Top"
+                            Visibility="{Binding HasEntries, Converter={StaticResource InverseBoolToVisibility}}">
+                        <StackPanel HorizontalAlignment="Center" Margin="0,44">
+                            <Border Width="56" Height="56" CornerRadius="16"
+                                    Background="{StaticResource AccentSoftBrush}" HorizontalAlignment="Center">
+                                <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="24"
+                                           Foreground="{StaticResource AccentHoverBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="Nenhuma requisição ainda" FontSize="15" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" Margin="0,14,0,0" />
+                            <TextBlock MaxWidth="430" TextAlignment="Center" Margin="0,6,0,0"
+                                       Style="{StaticResource Caption}"
+                                       Text="Cada chamada que o Claude Code ou o VS Code fizer pelo gateway aparece aqui, com provedor, status HTTP, duração e o motivo do fallback." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0"
+                            Visibility="{Binding HasEntries, Converter={StaticResource BoolToVisibility}}">
+                        <DataGrid ItemsSource="{Binding Entries}" IsReadOnly="True"
+                                  AutoGenerateColumns="False" BorderThickness="0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="DATA (LOCAL)" Width="135"
+                                                    Binding="{Binding RecordedAtLocal, StringFormat={}{0:dd/MM/yy HH:mm:ss}}" />
+                                <DataGridTemplateColumn Header="PROVEDOR" Width="*" MinWidth="150"
+                                                        CellTemplate="{StaticResource ProviderCellByProviderName}" />
+                                <DataGridTextColumn Header="MODELO" Binding="{Binding Model}" Width="*" MinWidth="140"
+                                                    ElementStyle="{StaticResource CellText}" />
+                                <!--
+                                    ORIGEM: quem chamou. O nome amigável vem do processo
+                                    dono do socket (Claude Code, Codex, curl...) e o
+                                    tooltip diz o contexto — "VS Code · claude.exe".
+                                -->
+                                <DataGridTemplateColumn Header="ORIGEM" Width="*" MinWidth="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Origin}" Style="{StaticResource CellText}"
+                                                       ToolTip="{Binding ClientDetail}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="HTTP" Binding="{Binding HttpStatus}" Width="70" />
+                                <DataGridTextColumn Header="DURAÇÃO" Binding="{Binding DurationMs, StringFormat={}{0} ms}" Width="100" />
+                                <DataGridCheckBoxColumn Header="OK" Binding="{Binding Success}" Width="60" />
+                                <DataGridTextColumn Header="MOTIVO DO FALLBACK" Binding="{Binding FallbackReason}" Width="*" MinWidth="130"
+                                                    ElementStyle="{StaticResource CellText}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================ Configurações ============================ -->
+            <TabItem Header="Configurações" Tag="&#xE713;">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <StackPanel Margin="26,24,26,26" MaxWidth="860" HorizontalAlignment="Left">
+                        <TextBlock Text="Configurações" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Gateway local e integração com Claude Code e VS Code."
+                                   Style="{StaticResource Caption}" Margin="0,4,0,20" />
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Gateway local" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <TextBlock Text="URL usada ao aplicar no Claude Code / VS Code:" Style="{StaticResource Caption}" />
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="200" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding GatewayUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="1" Content="Salvar URL" Command="{Binding SaveCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="A nova URL vale para as próximas aplicações e para o próximo início do AIPM."
+                                           Style="{StaticResource Caption}" Margin="0,8,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <TextBlock Text="Chave local" Style="{StaticResource Caption}" Width="120" />
+                                    <TextBlock Text="{Binding LocalKeyMasked}" Style="{StaticResource Mono}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!--
+                            ONDE ESTÁ VINCULADO: cada destino que pode apontar para o
+                            gateway, com o arquivo onde isso está gravado. Antes só dava
+                            para descobrir abrindo settings.json, config.toml e o registro
+                            na mão.
+                        -->
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Onde está vinculado" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{Binding BindingsSummary}" Style="{StaticResource Caption}"
+                                           Margin="0,4,0,12" TextWrapping="Wrap" />
+                                <DataGrid ItemsSource="{Binding Bindings}" IsReadOnly="True"
+                                          AutoGenerateColumns="False" BorderThickness="0"
+                                          MaxHeight="260" RowHeight="34">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="DESTINO" Width="*" MinWidth="190">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Target}" Style="{StaticResource CellText}"
+                                                               ToolTip="{Binding Detail}" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="ONDE" Width="*" MinWidth="190">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Where}" Style="{StaticResource CellText}"
+                                                               ToolTip="{Binding Where}" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="SITUAÇÃO" Width="130">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding State}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsLinked}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!--
+                            SESSÕES ABERTAS: o arquivo de configuração pode estar certo e
+                            o processo que já está rodando continuar no endereço antigo.
+                            Aqui aparece o endpoint que cada claude.exe tem de verdade.
+                        -->
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Sessões abertas agora" Style="{StaticResource SectionTitle}" />
+                                    <Button Grid.Column="1" Content="Reler processos" Command="{Binding RefreshCommand}"
+                                            Style="{StaticResource GhostButton}" />
+                                </Grid>
+                                <TextBlock Text="{Binding SessionsSummary}" Style="{StaticResource Caption}"
+                                           Margin="0,4,0,12" TextWrapping="Wrap" />
+                                <DataGrid ItemsSource="{Binding Sessions}" IsReadOnly="True"
+                                          AutoGenerateColumns="False" BorderThickness="0"
+                                          MaxHeight="240" RowHeight="34"
+                                          Visibility="{Binding HasSessions, Converter={StaticResource BoolToVisibility}}">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="PROGRAMA" Width="*" MinWidth="150">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Program}" Style="{StaticResource CellText}"
+                                                               ToolTip="{Binding Detail}" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="ONDE" Binding="{Binding Where}" Width="*" MinWidth="150"
+                                                            ElementStyle="{StaticResource CellText}" />
+                                        <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="75"
+                                                            ElementStyle="{StaticResource CellText}" />
+                                        <DataGridTextColumn Header="DESDE" Binding="{Binding StartedLabel}" Width="90"
+                                                            ElementStyle="{StaticResource CellText}" />
+                                        <DataGridTextColumn Header="ENDPOINT" Binding="{Binding Endpoint}" Width="*" MinWidth="190"
+                                                            ElementStyle="{StaticResource CellText}" />
+                                        <DataGridTemplateColumn Header="SITUAÇÃO" Width="150">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding State}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding UsesGateway}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Inicialização" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <CheckBox IsChecked="{Binding StartWithWindows}"
+                                          Content="Abrir o AIPM junto com o Windows (na bandeja)" />
+                                <TextBlock Text="Com o Claude Code e o VS Code apontando para o gateway, fechar o AIPM derruba as sessões novas. O X da janela só esconde para a bandeja; para encerrar de vez, use Sair no ícone."
+                                           Style="{StaticResource Caption}" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Claude Code" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="190" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Instalado" Style="{StaticResource Caption}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ClaudeCodeInstalled, Converter={StaticResource SimNao}}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Apontando para o AIPM"
+                                               Style="{StaticResource Caption}" Margin="0,6,0,0" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ClaudeCodeConfigured, Converter={StaticResource SimNao}}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="Aplicar no Claude Code" Command="{Binding ApplyClaudeCodeCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" />
+                                    <Button Content="Restaurar backup" Command="{Binding RestoreClaudeCodeCommand}"
+                                            Style="{StaticResource SecondaryButton}" />
+                                </StackPanel>
+                                <TextBlock Text="Grava ANTHROPIC_BASE_URL e ANTHROPIC_AUTH_TOKEN em ~/.claude/settings.json, com backup. Inicie uma nova sessão do Claude Code depois."
+                                           Style="{StaticResource Caption}" Margin="0,12,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!--
+                            APP CLAUDE DESKTOP: ele guarda o provedor num "config library"
+                            próprio. Enquanto esse endereço for o do provedor, as sessões
+                            do app não passam pelo AIPM — nem aparecem nos Logs.
+                        -->
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="App Claude Desktop" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="190" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Instalado" Style="{StaticResource Caption}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DesktopInstalled, Converter={StaticResource SimNao}}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Endereço em uso"
+                                               Style="{StaticResource Caption}" Margin="0,6,0,0" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DesktopDetail}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="Apontar para o gateway" Command="{Binding ApplyDesktopCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" />
+                                    <Button Content="Restaurar backup" Command="{Binding RestoreDesktopCommand}"
+                                            Style="{StaticResource SecondaryButton}" />
+                                </StackPanel>
+                                <TextBlock Text="Grava o endereço e a chave local no configLibrary do app, com backup ao lado do arquivo. O endereço só vale para sessões novas: feche e reabra o app."
+                                           Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="VS Code" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="240" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="VS Code instalado" Style="{StaticResource Caption}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding VsCodeInstalled, Converter={StaticResource SimNao}}" TextWrapping="Wrap" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Extensão do Claude Code apontando"
+                                               Style="{StaticResource Caption}" Margin="0,6,0,0" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding VsCodeConfigured, Converter={StaticResource SimNao}}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="ChatGPT/Codex instalado"
+                                               Style="{StaticResource Caption}" Margin="0,6,0,0" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding CodexInstalled, Converter={StaticResource SimNao}}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Codex apontando para o AIPM"
+                                               Style="{StaticResource Caption}" Margin="0,6,0,0" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding CodexConfigured, Converter={StaticResource SimNao}}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="Aplicar no VS Code" Command="{Binding ApplyVsCodeCommand}"
+                                            Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" />
+                                    <Button Content="Restaurar backup" Command="{Binding RestoreVsCodeCommand}"
+                                            Style="{StaticResource SecondaryButton}" />
+                                </StackPanel>
+                                <TextBlock Text="Grava claudeCode.environmentVariables (extensão do Claude Code), terminal.integrated.env.windows e o bloco [model_providers.aipm] no ~/.codex/config.toml. Feche e reabra o VS Code depois."
+                                           Style="{StaticResource Caption}" Margin="0,12,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{Binding Status}" Margin="0,16,0,0" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                        <Button Content="Atualizar" Command="{Binding RefreshCommand}"
+                                Style="{StaticResource SecondaryButton}" Margin="0,14,0,0" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+        </TabControl>
+    </Grid>
+</Window>

@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="AIPM" Manufacturer="AIPM" Version="1.0.0"
+           UpgradeCode="{B7E3A1C2-4D5F-4E6A-9B8C-1F2E3D4C5B6A}">
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Feature Id="Main" Title="AIPM" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="StartupRunKey" />
+    </Feature>
+
+    <!-- Gerado por scripts/build-msi.ps1 a partir da pasta publish. -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLDIR">
+      <xi:include href="Product.files.wxs" xmlns:xi="http://www.w3.org/2001/XInclude" />
+    </ComponentGroup>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="AIPM" />
+      </Directory>
+      <Directory Id="DesktopFolder" Name="Desktop" />
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="AIPM" />
+      </Directory>
+    </Directory>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder"
+               Guid="{11111111-2222-3333-4444-555555555501}">
+      <Shortcut Id="StartMenuShortcut" Name="AIPM" Target="[INSTALLDIR]AIPM.exe" WorkingDirectory="INSTALLDIR" />
+      <RemoveFile Id="StartMenuShortcutRemove" Name="AIPM.lnk" On="uninstall" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder"
+               Guid="{11111111-2222-3333-4444-555555555502}">
+      <Shortcut Id="DesktopShortcut" Name="AIPM" Target="[INSTALLDIR]AIPM.exe" WorkingDirectory="INSTALLDIR" />
+      <RemoveFile Id="DesktopShortcutRemove" Name="AIPM.lnk" On="uninstall" />
+    </Component>
+
+    <!-- Iniciar com o Windows (HKLM\...\Run). -->
+    <Component Id="StartupRunKey" Directory="TARGETDIR"
+               Guid="{11111111-2222-3333-4444-555555555503}">
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                     Name="AIPM" Type="string" Value="[INSTALLDIR]AIPM.exe" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

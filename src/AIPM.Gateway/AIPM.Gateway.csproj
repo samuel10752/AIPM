@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AIPM.Gateway</RootNamespace>
+    <AssemblyName>AIPM.Gateway</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIPM.Core\AIPM.Core.csproj" />
+    <ProjectReference Include="..\AIPM.ProviderAdapters\AIPM.ProviderAdapters.csproj" />
+  </ItemGroup>
+
+</Project>

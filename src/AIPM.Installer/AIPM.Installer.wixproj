@@ -1,0 +1,7 @@
+<Project Sdk="WiXToolset.Sdk/6.0.2">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>AIPM.Installer</RootNamespace>
+  </PropertyGroup>
+</Project>

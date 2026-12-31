@@ -1,0 +1,50 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!--
+      WinExe, não Exe: com Exe o Windows abre uma janela de console junto com o
+      app e o log do ASP.NET aparece nela. WinExe liga o subsistema gráfico e
+      nenhum console é criado.
+    -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AIPM.Desktop</RootNamespace>
+    <AssemblyName>AIPM</AssemblyName>
+
+    <!--
+      ApplicationIcon põe o logo no próprio .exe: é dele que saem o ícone do
+      atalho do MSI, o da barra de título, o da barra de tarefas e o da
+      alternância de janelas (Alt+Tab). Sem ele o Windows mostra o ícone
+      genérico de aplicativo.
+    -->
+    <ApplicationIcon>Assets\AIPM.ico</ApplicationIcon>
+
+    <!--
+      Metadados do executável. É o CompanyName que o Windows mostra como
+      fabricante na lista de inicialização e nas propriedades do arquivo.
+      Fabricante é AIPM — o mesmo nome que aparece no painel e no instalador.
+    -->
+    <Company>AIPM</Company>
+    <Product>AIPM — AI Provider Manager</Product>
+    <AssemblyTitle>AIPM</AssemblyTitle>
+    <Description>Gateway local de provedores de IA para Claude Code, VS Code e Codex.</Description>
+    <Copyright>© 2026 AIPM</Copyright>
+    <NeutralLanguage>pt-BR</NeutralLanguage>
+    <SatelliteResourceLanguages>pt-BR;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIPM.Core\AIPM.Core.csproj" />
+    <ProjectReference Include="..\AIPM.Infrastructure\AIPM.Infrastructure.csproj" />
+    <ProjectReference Include="..\AIPM.Gateway\AIPM.Gateway.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Recurso para a janela (Icon=) e para o ícone da bandeja lerem o mesmo arquivo. -->
+    <Resource Include="Assets\AIPM.ico" />
+  </ItemGroup>
+
+</Project>
