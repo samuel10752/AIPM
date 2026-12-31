@@ -1,0 +1,23 @@
+<Project>
+
+  <!--
+    Build reproduzível e sem rastro da máquina de quem compila.
+
+    Sem isso, os .dll e .pdb carregam o caminho absoluto da máquina
+    (C:\Users\<nome>\...). O instalador é distribuído em release pública,
+    então nada de nome de usuário nem de estrutura de pastas local pode ir junto.
+    PathMap troca a raiz do repositório por um caminho neutro, e no Release os
+    símbolos de depuração não são gerados.
+  -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/aipm/</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+</Project>

@@ -1,4 +1,4 @@
-# Gera o MSI do AIPM: publica o Desktop (self-contained win-x64) e monta o MSI com WiX 6.
+﻿# Gera o MSI do AIPM: publica o Desktop (self-contained win-x64) e monta o MSI com WiX 6.
 # Uso: .\scripts\build-msi.ps1 [-Version 1.1.0]
 #
 # O MSI grava a entrada de inicialização em HKLM\...\Run (todos os usuários):
@@ -24,6 +24,11 @@ dotnet publish (Join-Path $root "src\AIPM.Desktop\AIPM.Desktop.csproj") `
     -p:PublishReadyToRun=true `
     -o $publishDir -p:Version=$Version
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou" }
+
+# Os .pdb carregam o caminho da máquina de quem compilou. O MSI vai para release
+# pública: nenhum símbolo de depuração entra no pacote.
+Get-ChildItem -Path $publishDir -Filter *.pdb -File -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host "    removendo símbolo: $($_.Name)"; Remove-Item $_.FullName -Force }
 
 # Gera Product.generated.wxs com um <File> por arquivo publicado.
 $files = Get-ChildItem -Path $publishDir -File | Sort-Object Name
