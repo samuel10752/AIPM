@@ -128,6 +128,7 @@ public sealed class ApiSwitcherViewModel : ObservableObject
         await ClearOriginBindingAsync("VS Code");
         if (await ProviderAccessAsync() is not { } acessoDesktop)
             return;
+        var urlDoProvedor = acessoDesktop.Url;
 
         Status = "Fechando o Claude Desktop, gravando a configuração e reabrindo...";
         var desktop = await Task.Run(() => _desktop.ApplyAndRestart(acessoDesktop.Url, acessoDesktop.Key, acessoDesktop.Scheme));
@@ -137,9 +138,11 @@ public sealed class ApiSwitcherViewModel : ObservableObject
         if (!vsCode.Success) falhas.Add("VS Code");
         if (!desktop.Success) falhas.Add("Claude Desktop");
 
+        // A mensagem tem de dizer o que foi gravado em cada lugar: Claude Code e
+        // VS Code vão para o gateway; o app Claude Desktop vai para o provedor.
         Status = falhas.Count == 0
-            ? $"API ativa: {SelectedProvider!.Name}. Claude Code, VS Code e Claude Desktop apontam para "
-              + $"{prepared.GatewayUrl}; o Claude Desktop foi reiniciado."
+            ? $"API ativa: {SelectedProvider!.Name}. Claude Code e VS Code apontam para o gateway "
+              + $"({prepared.GatewayUrl}); Claude Desktop aponta para {urlDoProvedor} e foi reiniciado."
             : $"API ativa: {SelectedProvider!.Name}, mas não deu para aplicar em: {string.Join(", ", falhas)}. "
               + desktop.Message;
 
