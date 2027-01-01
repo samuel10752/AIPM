@@ -59,6 +59,84 @@ public sealed class ClaudeDesktopIntegrationService
     public bool IsAppRunning() => _isAppRunning();
 
     /// <summary>
+    /// Caminho do executável do Claude Desktop instalado (pacote MSIX em
+    /// <c>WindowsApps\Claude_…</c>). Null quando o app não está instalado.
+    /// </summary>
+    public string? InstalledExecutablePath()
+    {
+        try
+        {
+            var windowsApps = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+            if (!Directory.Exists(windowsApps)) return null;
+            var package = Directory.GetDirectories(windowsApps, "Claude_*")
+                .OrderByDescending(d => d, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (package is null) return null;
+            var exe = Path.Combine(package, "app", "Claude.exe");
+            return File.Exists(exe) ? exe : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// Encerra o Claude Desktop (inclusive o da bandeja), sem reabrir. Devolve
+    /// <c>true</c> quando conseguiu parar todos os processos.
+    /// </summary>
+    public bool CloseApp()
+    {
+        try
+        {
+            foreach (var process in Process.GetProcessesByName("claude"))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        var path = process.MainModule?.FileName;
+                        if (path is null) continue;
+                        if (!path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)
+                            || !path.Contains("Claude_", StringComparison.OrdinalIgnoreCase)) continue;
+                        try { process.CloseMainWindow(); } catch { }
+                        if (!process.WaitForExit(8000))
+                        {
+                            try { process.Kill(entireProcessTree: true); } catch { }
+                            process.WaitForExit(4000);
+                        }
+                    }
+                    catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+                    {
+                        // Processo de outro usuário ou já encerrado: ignora.
+                    }
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        Thread.Sleep(1500);
+        return !IsAppRunning();
+    }
+
+    /// <summary>Reabre o Claude Desktop. Devolve <c>true</c> quando conseguiu.</summary>
+    public bool OpenApp()
+    {
+        var exe = InstalledExecutablePath();
+        if (exe is null) return false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// O processo do app chama <c>claude</c>, igual ao claude.exe do Claude Code —
     /// o que separa os dois é a pasta: o app é o pacote em <c>WindowsApps\Claude_…</c>.
     /// </summary>
@@ -185,6 +263,34 @@ public sealed class ClaudeDesktopIntegrationService
             ? new IntegrationResult(false, "A configuração do app não usa provedor do tipo gateway — nada alterado.")
             : new IntegrationResult(true,
                 $"App Claude Desktop apontado para {gatewayUrl}. Abra o app agora: ele lê esse endereço ao iniciar.");
+    }
+
+    /// <summary>
+    /// Versão de <see cref="Apply"/> que não exige o app fechado: fecha-o, grava a
+    /// configuração e o reabre, para que a troca passe a valer na hora.
+    /// </summary>
+    public IntegrationResult ApplyAndRestart(string gatewayUrl, string localKey)
+    {
+        var wasRunning = IsAppRunning();
+
+        if (wasRunning && !CloseApp())
+            return new IntegrationResult(false,
+                "Não consegui fechar o Claude Desktop (inclusive o da bandeja). "
+                + "Feche-o manualmente e tente de novo.");
+
+        var result = Apply(gatewayUrl, localKey);
+        if (!result.Success)
+        {
+            if (wasRunning) OpenApp();
+            return result;
+        }
+
+        if (!OpenApp())
+            return new IntegrationResult(true,
+                result.Message + " (configuração gravada; não consegui reabrir o Claude Desktop automaticamente).");
+
+        return new IntegrationResult(true,
+            result.Message + " Claude Desktop foi reiniciado com o novo provedor.");
     }
 
     public IntegrationResult Restore()

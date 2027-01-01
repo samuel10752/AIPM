@@ -308,7 +308,7 @@ public sealed class SettingsViewModel : ObservableObject
     public async Task ApplyDesktopAsync()
     {
         var key = await _keyProvider.GetOrCreateAsync();
-        Status = _desktop.Apply(GatewayUrl, key).Message;
+        Status = _desktop.ApplyAndRestart(GatewayUrl, key).Message;
         await RefreshAsync();
     }
 
