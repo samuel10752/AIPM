@@ -48,6 +48,9 @@ O app abre na bandeja do Windows; o gateway sobe em `http://127.0.0.1:8765`.
 
 ## Instalador
 
+Pronto para instalar: baixe o `.msi` da [versão mais recente](https://github.com/samuel10752/AIPM/releases/latest).
+Para gerar o seu:
+
 ```powershell
 .\scripts\build-msi.ps1 -Version 1.0.0
 ```
