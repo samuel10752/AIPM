@@ -138,16 +138,105 @@ public static class DatabaseInitializer
         return Task.FromResult(target);
     }
 
-    /// <summary>Retrato mais novo que abre e passa no <c>quick_check</c>.</summary>
+    /// <summary>
+    /// Retrato para restaurar: o mais novo que abre e passa no <c>quick_check</c>,
+    /// mas com preferência para um que tenha provedor cadastrado.
+    ///
+    /// Pegar simplesmente o mais novo da pasta era o que fazia os provedores
+    /// sumirem de vez: o retrato mais recente costumava ser justamente o de uma
+    /// abertura em que o banco já estava vazio, então restaurá-lo apagava o pouco
+    /// que ainda existia. Um retrato vazio só volta quando não há outro.
+    /// </summary>
     private static string? NewestHealthyBackup(string backupDirectory)
     {
         if (!Directory.Exists(backupDirectory)) return null;
-        foreach (var file in Directory.GetFiles(backupDirectory, "aipm-*.db")
-                     .OrderByDescending(f => f, StringComparer.Ordinal))
+
+        var saudaveis = Directory.GetFiles(backupDirectory, "aipm-*.db")
+            .OrderByDescending(f => f, StringComparer.Ordinal)
+            .Where(f => QuickCheckAsync(f).GetAwaiter().GetResult() is null)
+            .ToList();
+
+        return saudaveis.FirstOrDefault(f => ProviderCountInFile(f) > 0) ?? saudaveis.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Aplica o WAL no arquivo e trunca o diário — em outras palavras, fecha o banco
+    /// de verdade.
+    ///
+    /// Sem isto, desligar ou reiniciar o Windows com o app aberto deixava o que foi
+    /// gravado só no <c>aipm.db-wal</c>. Quando o desligamento não era gentil, a
+    /// abertura seguinte achava o arquivo malformado, punha de lado e restaurava o
+    /// retrato mais novo — e o usuário via os provedores sumirem.
+    /// </summary>
+    public static void Checkpoint(string dbPath)
+    {
+        if (!File.Exists(dbPath)) return;
+
+        // Conexão parada no pool segura o arquivo e o checkpoint volta "busy".
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try
         {
-            if (QuickCheckAsync(file).GetAwaiter().GetResult() is null) return file;
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            command.ExecuteNonQuery();
         }
-        return null;
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+    }
+
+    /// <summary>
+    /// Quantos provedores há dentro de um arquivo; 0 quando não dá para ler (retrato
+    /// de uma versão antiga, sem a tabela, ou arquivo quebrado). Só leitura: abrir um
+    /// retrato em modo de escrita poderia mexer no que está guardado.
+    /// </summary>
+    private static long ProviderCountInFile(string path)
+    {
+        try
+        {
+            var builder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
+            };
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection(builder.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM Providers";
+            return Convert.ToInt64(command.ExecuteScalar() ?? 0L);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Quantos provedores o banco aberto tem; null quando não deu para contar.</summary>
+    private static async Task<long?> ProviderCountAsync(AipmDbContext db)
+    {
+        try
+        {
+            var connection = db.Database.GetDbConnection();
+            var abrir = connection.State != System.Data.ConnectionState.Open;
+            if (abrir) await connection.OpenAsync();
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT COUNT(*) FROM Providers";
+                return Convert.ToInt64(await command.ExecuteScalarAsync() ?? 0L);
+            }
+            finally
+            {
+                if (abrir) await connection.CloseAsync();
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     public static async Task InitializeAsync(AipmDbContext db, string? backupDirectory = null)
@@ -182,6 +271,18 @@ public static class DatabaseInitializer
 
         Directory.CreateDirectory(backupDirectory);
         if (dueOnly && !IsDue(backupDirectory)) return;
+
+        // Retrato de rotina de um banco vazio não ajuda ninguém e ainda empurra os
+        // bons para fora: são cinco retratos guardados, então cinco aberturas com o
+        // banco vazio apagavam o único que tinha os provedores do usuário. O retrato
+        // de antes da migration continua sem essa poda — ele é rede de segurança.
+        if (dueOnly
+            && await ProviderCountAsync(db) == 0
+            && NewestHealthyBackup(backupDirectory) is { } existente
+            && ProviderCountInFile(existente) > 0)
+        {
+            return;
+        }
 
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var target = Path.Combine(backupDirectory, $"aipm-{stamp}.db");

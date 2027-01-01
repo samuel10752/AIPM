@@ -126,6 +126,54 @@ public sealed class StartupService
         catch (Exception ex) { return new IntegrationResult(false, $"Falha ao remover a inicialização: {ex.Message}"); }
     }
 
+    /// <summary>
+    /// Tira a entrada de HKCU que não é a da instalação. Devolve <c>true</c> quando
+    /// limpou alguma coisa.
+    ///
+    /// Uma versão anterior do app, rodada da pasta de build, registrava a si mesma em
+    /// HKCU. Depois do MSI existir, as duas entradas sobem juntas com o Windows: um
+    /// processo fica com a porta 8765 e o outro some na bandeja sem aviso — e quem
+    /// abrisse o banco primeiro podia ser a cópia velha.
+    /// </summary>
+    public bool RemoveStaleUserEntry()
+    {
+        var user = RegisteredCommand?.Trim();
+        if (string.IsNullOrEmpty(user)) return false;
+
+        var machine = MachineCommand?.Trim();
+        var outraQueNaoAInstalacao =
+            !string.IsNullOrEmpty(machine) && !string.Equals(user, machine, StringComparison.OrdinalIgnoreCase);
+        var executavelSumiu = ExecutableOf(user) is not { } exe || !File.Exists(exe);
+        if (!outraQueNaoAInstalacao && !executavelSumiu) return false;
+
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(_runKeyPath, writable: true);
+            if (key?.GetValue(_valueName) is null) return false;
+            key.DeleteValue(_valueName, throwOnMissingValue: false);
+            return true;
+        }
+        catch (Exception)
+        {
+            // Sem permissão para mexer na chave: o app abre do mesmo jeito.
+            return false;
+        }
+    }
+
+    /// <summary>Executável de dentro do comando gravado (<c>"C:\...\AIPM.exe" --tray</c>).</summary>
+    private static string? ExecutableOf(string command)
+    {
+        var text = command.Trim();
+        if (text.Length == 0) return null;
+        if (text[0] == '"')
+        {
+            var end = text.IndexOf('"', 1);
+            return end > 1 ? text[1..end] : null;
+        }
+        var space = text.IndexOf(' ');
+        return space > 0 ? text[..space] : text;
+    }
+
     private static string? DefaultExecutablePath()
     {
         try

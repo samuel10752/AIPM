@@ -112,4 +112,57 @@ public class StartupServiceTests : IDisposable
 
         Assert.False(_service.IsEnabled);
     }
+
+    /// <summary>
+    /// A cópia rodada da pasta de build também se registrava em HKCU. Com o MSI já
+    /// instalado (entrada em HKLM), as duas subiam juntas e uma ficava sem a porta
+    /// 8765 — a entrada que não é a da instalação tem de sair.
+    /// </summary>
+    [Fact]
+    public void Entrada_do_usuario_que_nao_e_a_da_instalacao_e_removida()
+    {
+        var machineKeyPath = $@"Software\AIPM-Testes-Maq-{Guid.NewGuid():N}";
+        using (var key = Registry.CurrentUser.CreateSubKey(machineKeyPath, writable: true))
+            key!.SetValue("AIPM", $"\"{_exePath}\" {StartupService.TrayArgument}");
+        using (var key = Registry.CurrentUser.CreateSubKey(_keyPath, writable: true))
+            key!.SetValue("AIPM", "\"C:\\build\\publish\\AIPM.exe\" --tray");
+
+        try
+        {
+            var service = new StartupService(_keyPath, "AIPM", () => _exePath,
+                () => Registry.CurrentUser.OpenSubKey(machineKeyPath, writable: false));
+
+            Assert.True(service.RemoveStaleUserEntry());
+            Assert.Null(service.RegisteredCommand);
+            Assert.True(service.IsMachineLevel);
+            Assert.True(service.IsEnabled);      // continua abrindo com o Windows, pela instalação
+
+            // Idempotente: a segunda passada não tem o que limpar.
+            Assert.False(service.RemoveStaleUserEntry());
+        }
+        finally
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(machineKeyPath, throwOnMissingSubKey: false); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Entrada_do_usuario_que_aponta_para_executavel_inexistente_e_removida()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(_keyPath, writable: true))
+            key!.SetValue("AIPM", $"\"{Path.Combine(_root, "sumiu.exe")}\" --tray");
+
+        Assert.True(_service.RemoveStaleUserEntry());
+        Assert.Null(_service.RegisteredCommand);
+    }
+
+    /// <summary>Instalação portátil, sem HKLM: a entrada do usuário é legítima.</summary>
+    [Fact]
+    public void Entrada_do_usuario_valida_e_mantida()
+    {
+        _service.Enable();
+
+        Assert.False(_service.RemoveStaleUserEntry());
+        Assert.True(_service.IsEnabled);
+    }
 }

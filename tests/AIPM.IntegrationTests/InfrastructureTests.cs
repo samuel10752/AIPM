@@ -358,6 +358,108 @@ public sealed class DatabaseInitializerTests : IDisposable
         Assert.True(File.Exists(report.SetAsidePath));
     }
 
+    private DbContextOptions<AipmDbContext> OpcoesPara(string path)
+    {
+        Directory.CreateDirectory(_root);
+        return new DbContextOptionsBuilder<AipmDbContext>()
+            .UseSqlite($"Data Source={path}").Options;
+    }
+
+    /// <summary>
+    /// O retrato mais novo nem sempre é o melhor: muitas vezes é o de uma abertura em
+    /// que o banco já estava vazio, e restaurá-lo apagava de vez os provedores. Entre
+    /// retratos que abrem sem erro, o que tem provedor ganha.
+    /// </summary>
+    [Fact]
+    public async Task Restauracao_prefere_o_retrato_que_tem_provedor()
+    {
+        Directory.CreateDirectory(_root);
+        var bom = Path.Combine(_root, "bom.db");
+        var vazio = Path.Combine(_root, "vazio.db");
+
+        await using (var db = new AipmDbContext(OpcoesPara(bom)))
+        {
+            await db.Database.MigrateAsync();
+            db.Providers.Add(new Provider { Name = "Provedor Gama", BaseUrl = "https://gama.exemplo.com/v1", Priority = 1 });
+            await db.SaveChangesAsync();
+        }
+        DatabaseInitializer.Checkpoint(bom);
+
+        await using (var db = new AipmDbContext(OpcoesPara(vazio)))
+            await db.Database.MigrateAsync();
+        DatabaseInitializer.Checkpoint(vazio);
+
+        Directory.CreateDirectory(BackupDir);
+        File.Copy(bom, Path.Combine(BackupDir, "aipm-20260101-000000.db"));
+        File.Copy(vazio, Path.Combine(BackupDir, "aipm-20260102-000000.db"));
+
+        File.WriteAllText(DbFile(), "isto não é um banco sqlite");
+
+        var report = await DatabaseInitializer.PrepareAsync(DbFile(), BackupDir);
+
+        Assert.True(report.RestoredFromBackup);
+        await using var conferencia = new AipmDbContext(OpcoesPara(DbFile()));
+        Assert.Equal("Provedor Gama", conferencia.Providers.Single().Name);
+    }
+
+    /// <summary>
+    /// Banco que abre vazio não pode virar retrato quando já existe um com provedor:
+    /// são cinco guardados, então poucas aberturas vazias apagavam o único bom.
+    /// </summary>
+    [Fact]
+    public async Task Banco_vazio_nao_gera_retrato_quando_ja_existe_um_com_provedor()
+    {
+        Directory.CreateDirectory(_root);
+
+        var bom = Path.Combine(_root, "bom.db");
+        await using (var db = new AipmDbContext(OpcoesPara(bom)))
+        {
+            await db.Database.MigrateAsync();
+            db.Providers.Add(new Provider { Name = "Provedor Gama", BaseUrl = "https://gama.exemplo.com/v1", Priority = 1 });
+            await db.SaveChangesAsync();
+        }
+        DatabaseInitializer.Checkpoint(bom);
+
+        Directory.CreateDirectory(BackupDir);
+        var retratoBom = Path.Combine(BackupDir, "aipm-20200101-000000.db");
+        File.Copy(bom, retratoBom);
+        // Antigo o bastante para não barrar o retrato novo pelo intervalo mínimo.
+        File.SetLastWriteTime(retratoBom, DateTime.Now.AddHours(-2));
+
+        await using (var db = new AipmDbContext(Options()))
+            await DatabaseInitializer.InitializeAsync(db, BackupDir);
+
+        Assert.Single(Backups());
+        Assert.True(File.Exists(retratoBom));
+    }
+
+    /// <summary>
+    /// Desligar o Windows com o app aberto tem de deixar o arquivo inteiro: o que
+    /// estava só no WAL passa para o <c>aipm.db</c> e a próxima abertura não vê um
+    /// banco "malformado" (que era o começo da história dos provedores sumidos).
+    /// </summary>
+    [Fact]
+    public async Task Checkpoint_aplica_o_wal_no_arquivo()
+    {
+        await using (var db = new AipmDbContext(Options()))
+        {
+            await DatabaseInitializer.InitializeAsync(db);
+            db.Providers.Add(new Provider { Name = "Provedor Gama", BaseUrl = "https://gama.exemplo.com/v1", Priority = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        DatabaseInitializer.Checkpoint(DbFile());
+
+        var wal = DbFile() + "-wal";
+        Assert.False(File.Exists(wal) && new FileInfo(wal).Length > 0);
+
+        // Sem o WAL por perto, o arquivo principal tem de bastar.
+        var copia = Path.Combine(_root, "copia.db");
+        File.Copy(DbFile(), copia);
+        await using var conferencia = new AipmDbContext(OpcoesPara(copia));
+        Assert.Equal("Provedor Gama", conferencia.Providers.Single().Name);
+    }
+
     private string DbFile() => Path.Combine(_root, "aipm.db");
 
     [Fact]

@@ -21,6 +21,9 @@ public partial class App : System.Windows.Application
     /// <summary>Mantém o mutex vivo enquanto o app roda.</summary>
     private Mutex? _singleInstance;
 
+    /// <summary>Banco em uso, para fechar direito no encerramento.</summary>
+    private string? _dbPath;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         // Uma instância só: com o início automático ligado é fácil abrir o
@@ -40,6 +43,7 @@ public partial class App : System.Windows.Application
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIPM");
         Directory.CreateDirectory(dataDir);
         var dbPath = Path.Combine(dataDir, "aipm.db");
+        _dbPath = dbPath;
 
         // Log em arquivo: sem isso não sobrou rastro nenhum quando o Dashboard
         // apareceu com 0 provedores depois de ligar o computador.
@@ -96,6 +100,21 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ApiSwitcherViewModel>();
 
         var provider = services.BuildServiceProvider();
+
+        // Duas entradas de início automático (a da instalação em HKLM e uma antiga em
+        // HKCU apontando para a pasta de build) fazem dois AIPM subirem junto com o
+        // Windows; o que perder a briga some na bandeja sem aviso. A entrada que não é
+        // a da instalação sai daqui.
+        try
+        {
+            if (provider.GetRequiredService<Services.StartupService>().RemoveStaleUserEntry())
+                Log.Warning("Entrada de início automático apontava para outro executável e foi removida");
+        }
+        catch (Exception ex)
+        {
+            // Registro é higiene: nunca impede o app de abrir.
+            Log.Warning(ex, "Falha ao conferir o início automático");
+        }
 
         // Banco: confere o arquivo antes de qualquer leitura. Um índice quebrado
         // derrubava toda leitura de ProviderHealths e o Dashboard aparecia com 0
@@ -208,13 +227,42 @@ public partial class App : System.Windows.Application
         Current.Shutdown();
     }
 
+    /// <summary>
+    /// Desligar o Windows também fecha o banco direito. Sem isto, o que foi gravado
+    /// ficava só no WAL e a abertura seguinte podia achar o arquivo malformado — o
+    /// que terminava em restauração de retrato e em "0 provedores" na tela.
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        IsShuttingDown = true;
+        CloseDatabase();
+        base.OnSessionEnding(e);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
         _gatewayApp?.StopAsync().GetAwaiter().GetResult();
         _gatewayApp?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        CloseDatabase();
         try { _singleInstance?.ReleaseMutex(); } catch (ApplicationException) { /* não era o dono */ }
         _singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>Aplica o WAL no arquivo e solta o banco (idempotente e silencioso).</summary>
+    private void CloseDatabase()
+    {
+        if (_dbPath is null) return;
+        try
+        {
+            DatabaseInitializer.Checkpoint(_dbPath);
+            Log.Information("Banco fechado com o WAL aplicado");
+        }
+        catch (Exception ex)
+        {
+            // Encerramento: nunca vale a pena segurar o app por causa disto.
+            Log.Warning(ex, "Falha ao fechar o banco no encerramento");
+        }
     }
 }
