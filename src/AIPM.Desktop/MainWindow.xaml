@@ -961,12 +961,12 @@
                                                TextWrapping="Wrap" Margin="0,6,0,0" />
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                    <Button Content="Apontar para o gateway" Command="{Binding ApplyDesktopCommand}"
+                                    <Button Content="Apontar para o provedor ativo" Command="{Binding ApplyDesktopCommand}"
                                             Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" />
                                     <Button Content="Restaurar backup" Command="{Binding RestoreDesktopCommand}"
                                             Style="{StaticResource SecondaryButton}" />
                                 </StackPanel>
-                                <TextBlock Text="Grava o endereço e a chave local no configLibrary do app, com backup ao lado do arquivo. O Claude Desktop é fechado, reconfigurado e reaberto automaticamente, para que a troca passe a valer na hora."
+                                <TextBlock Text="Grava no configLibrary do app o endereço e a chave do provedor ativo, com backup ao lado do arquivo. O Claude Desktop é fechado, reconfigurado e reaberto automaticamente, para que a troca passe a valer na hora."
                                            Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

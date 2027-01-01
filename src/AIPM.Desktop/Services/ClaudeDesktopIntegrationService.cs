@@ -38,19 +38,25 @@ public sealed class ClaudeDesktopIntegrationService
     private const string BackupPattern = "*.json.aipm-backup-*.json";
 
     private readonly Func<bool> _isAppRunning;
+    private readonly Func<string?> _executablePath;
 
     public string ConfigDirectory { get; }
     public string LogDirectory { get; }
 
     /// <param name="localAppDataDirectory">Só para teste: raiz no lugar de %LocalAppData%.</param>
     /// <param name="isAppRunning">Só para teste: como saber se o app está aberto.</param>
-    public ClaudeDesktopIntegrationService(string? localAppDataDirectory = null, Func<bool>? isAppRunning = null)
+    /// <param name="executablePath">Só para teste: caminho do Claude.exe.</param>
+    public ClaudeDesktopIntegrationService(
+        string? localAppDataDirectory = null,
+        Func<bool>? isAppRunning = null,
+        Func<string?>? executablePath = null)
     {
         var localAppData = localAppDataDirectory
             ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         ConfigDirectory = Path.Combine(localAppData, "Claude-3p", "configLibrary");
         LogDirectory = Path.Combine(localAppData, "Claude-3p", "logs");
         _isAppRunning = isAppRunning ?? IsAppProcessRunning;
+        _executablePath = executablePath ?? DefaultExecutablePath;
     }
 
     public bool IsInstalled() => Directory.Exists(ConfigDirectory);
@@ -62,7 +68,9 @@ public sealed class ClaudeDesktopIntegrationService
     /// Caminho do executável do Claude Desktop instalado (pacote MSIX em
     /// <c>WindowsApps\Claude_…</c>). Null quando o app não está instalado.
     /// </summary>
-    public string? InstalledExecutablePath()
+    public string? InstalledExecutablePath() => _executablePath();
+
+    private static string? DefaultExecutablePath()
     {
         try
         {
@@ -81,48 +89,101 @@ public sealed class ClaudeDesktopIntegrationService
     }
 
     /// <summary>
-    /// Encerra o Claude Desktop (inclusive o da bandeja), sem reabrir. Devolve
-    /// <c>true</c> quando conseguiu parar todos os processos.
+    /// Encerra o Claude Desktop (inclusive o da bandeja) e só devolve <c>true</c>
+    /// quando não sobrou processo nenhum.
+    ///
+    /// Tem de ser teimoso: o app se reabre sozinho depois de salvar credenciais
+    /// (<c>quit_cause: 'restart'</c>), então uma passada única fechava uma instância
+    /// e deixava outra viva para regravar o arquivo por cima.
     /// </summary>
     public bool CloseApp()
     {
+        var limite = DateTime.UtcNow.AddSeconds(25);
         try
         {
-            foreach (var process in Process.GetProcessesByName("claude"))
+            while (IsAppRunning() && DateTime.UtcNow < limite)
             {
-                using (process)
+                foreach (var process in Process.GetProcessesByName("claude"))
                 {
-                    try
+                    using (process)
                     {
-                        var path = process.MainModule?.FileName;
-                        if (path is null) continue;
-                        if (!path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)
-                            || !path.Contains("Claude_", StringComparison.OrdinalIgnoreCase)) continue;
-                        try { process.CloseMainWindow(); } catch { }
-                        if (!process.WaitForExit(8000))
+                        try
                         {
-                            try { process.Kill(entireProcessTree: true); } catch { }
-                            process.WaitForExit(4000);
+                            var path = process.MainModule?.FileName;
+                            if (path is null) continue;
+                            if (!path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)
+                                || !path.Contains("Claude_", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            try { process.CloseMainWindow(); } catch { }
+                            if (!process.WaitForExit(6000))
+                            {
+                                try { process.Kill(entireProcessTree: true); } catch { }
+                                process.WaitForExit(3000);
+                            }
+                        }
+                        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+                        {
+                            // Processo de outro usuário ou já encerrado: ignora.
                         }
                     }
-                    catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
-                    {
-                        // Processo de outro usuário ou já encerrado: ignora.
-                    }
                 }
+                Thread.Sleep(700);
             }
         }
         catch
         {
             return false;
         }
-        Thread.Sleep(1500);
-        return !IsAppRunning();
+
+        if (IsAppRunning()) return false;
+
+        // Com o app fechado, ele ainda pode estar terminando de gravar: espera o
+        // arquivo parar de mudar antes de escrevermos por cima.
+        WaitForQuietConfig(TimeSpan.FromSeconds(6));
+        return true;
     }
 
-    /// <summary>Reabre o Claude Desktop. Devolve <c>true</c> quando conseguiu.</summary>
+    /// <summary>Espera os arquivos de configuração pararem de mudar.</summary>
+    private void WaitForQuietConfig(TimeSpan timeout)
+    {
+        var limite = DateTime.UtcNow + timeout;
+        var anterior = NewestConfigWrite();
+        while (DateTime.UtcNow < limite)
+        {
+            Thread.Sleep(600);
+            var agora = NewestConfigWrite();
+            if (agora == anterior) return;
+            anterior = agora;
+        }
+    }
+
+    private DateTime NewestConfigWrite()
+    {
+        var newest = DateTime.MinValue;
+        foreach (var file in ConfigFiles())
+        {
+            try
+            {
+                var written = File.GetLastWriteTimeUtc(file);
+                if (written > newest) newest = written;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return newest;
+    }
+
+    /// <summary>
+    /// Reabre o Claude Desktop. Devolve <c>true</c> quando conseguiu.
+    ///
+    /// É app MSIX: <c>Process.Start</c> no .exe do pacote não abre (o Windows
+    /// devolve acesso negado e nada aparece). O caminho que funciona é pedir ao
+    /// shell para ativar o app pela identidade dele.
+    /// </summary>
     public bool OpenApp()
     {
+        if (TryOpenViaShell()) return true;
+
         var exe = InstalledExecutablePath();
         if (exe is null) return false;
         try
@@ -133,6 +194,61 @@ public sealed class ClaudeDesktopIntegrationService
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Ativa o pacote MSIX pelo shell: <c>shell:AppsFolder\&lt;família&gt;!&lt;AppId&gt;</c>.
+    /// A família vem do nome da pasta do pacote (<c>Claude_1.2.3.0_x64__&lt;id&gt;</c> → 
+    /// <c>Claude_&lt;id&gt;</c>) e o AppId, do manifesto do pacote.
+    /// </summary>
+    private bool TryOpenViaShell()
+    {
+        var exe = InstalledExecutablePath();
+        if (exe is null) return false;
+
+        var packageDir = Path.GetDirectoryName(Path.GetDirectoryName(exe));
+        if (packageDir is null) return false;
+
+        var familia = PackageFamilyName(Path.GetFileName(packageDir));
+        var appId = ApplicationId(Path.Combine(packageDir, "AppxManifest.xml"));
+        if (familia is null || appId is null) return false;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $@"shell:AppsFolder\{familia}!{appId}")
+            {
+                UseShellExecute = true,
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary><c>Claude_20.12914.0.0_x64__pzs8sxrjxfjjc</c> → <c>Claude_pzs8sxrjxfjjc</c>.</summary>
+    private static string? PackageFamilyName(string packageFolderName)
+    {
+        var parts = packageFolderName.Split('_', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 ? $"{parts[0]}_{parts[^1]}" : null;
+    }
+
+    /// <summary>Primeiro <c>Application Id</c> do manifesto do pacote.</summary>
+    private static string? ApplicationId(string manifestPath)
+    {
+        try
+        {
+            if (!File.Exists(manifestPath)) return null;
+            var doc = System.Xml.Linq.XDocument.Load(manifestPath);
+            return doc.Descendants()
+                .FirstOrDefault(e => e.Name.LocalName == "Application")
+                ?.Attribute("Id")?.Value;
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -227,7 +343,14 @@ public sealed class ClaudeDesktopIntegrationService
         return current is not null && !SameEndpoint(current, gatewayUrl);
     }
 
-    public IntegrationResult Apply(string gatewayUrl, string localKey)
+    /// <summary>
+    /// Aponta o app para um provedor: endereço e chave são os **do provedor**.
+    ///
+    /// Antes gravávamos aqui o endereço do gateway local e a chave local. O app
+    /// então falava com o AIPM, e a tela dele mostrava uma URL e uma chave que não
+    /// eram as do provedor escolhido.
+    /// </summary>
+    public IntegrationResult Apply(string baseUrl, string apiKey, string? authScheme = null)
     {
         var files = ConfigFiles();
         if (files.Count == 0)
@@ -253,8 +376,9 @@ public sealed class ClaudeDesktopIntegrationService
 
             Backup(file);
             node["inferenceProvider"] = "gateway";
-            node["inferenceGatewayBaseUrl"] = gatewayUrl;
-            node["inferenceGatewayApiKey"] = localKey;
+            node["inferenceGatewayBaseUrl"] = baseUrl;
+            node["inferenceGatewayApiKey"] = apiKey;
+            if (!string.IsNullOrWhiteSpace(authScheme)) node["inferenceGatewayAuthScheme"] = authScheme;
             Write(file, node);
             changed++;
         }
@@ -262,35 +386,72 @@ public sealed class ClaudeDesktopIntegrationService
         return changed == 0
             ? new IntegrationResult(false, "A configuração do app não usa provedor do tipo gateway — nada alterado.")
             : new IntegrationResult(true,
-                $"App Claude Desktop apontado para {gatewayUrl}. Abra o app agora: ele lê esse endereço ao iniciar.");
+                $"App Claude Desktop apontado para {baseUrl}. Abra o app agora: ele lê esse endereço ao iniciar.");
     }
 
-    /// <summary>
-    /// Versão de <see cref="Apply"/> que não exige o app fechado: fecha-o, grava a
-    /// configuração e o reabre, para que a troca passe a valer na hora.
-    /// </summary>
-    public IntegrationResult ApplyAndRestart(string gatewayUrl, string localKey)
+    public IntegrationResult ApplyAndRestart(string baseUrl, string apiKey, string? authScheme = null)
     {
-        var wasRunning = IsAppRunning();
+        var estavaAberto = IsAppRunning();
+        IntegrationResult? gravado = null;
 
-        if (wasRunning && !CloseApp())
-            return new IntegrationResult(false,
-                "Não consegui fechar o Claude Desktop (inclusive o da bandeja). "
-                + "Feche-o manualmente e tente de novo.");
-
-        var result = Apply(gatewayUrl, localKey);
-        if (!result.Success)
+        for (var tentativa = 1; tentativa <= MaxWriteAttempts; tentativa++)
         {
-            if (wasRunning) OpenApp();
-            return result;
+            if (IsAppRunning() && !CloseApp())
+                return new IntegrationResult(false,
+                    "Não consegui fechar o Claude Desktop (inclusive o da bandeja). "
+                    + "Feche-o manualmente e tente de novo.");
+
+            var result = Apply(baseUrl, apiKey, authScheme);
+            if (!result.Success)
+            {
+                if (estavaAberto) OpenApp();
+                return result;
+            }
+            gravado = result;
+
+            // Ninguém para o app do lado de fora: se ele regravou por cima, insiste.
+            if (ConfigPointsTo(baseUrl)) break;
+
+            if (tentativa == MaxWriteAttempts)
+                return new IntegrationResult(false,
+                    "O Claude Desktop regravou a configuração por cima da troca. "
+                    + "Feche-o pelo menu do ícone na bandeja e tente de novo.");
+
+            Thread.Sleep(1200);
         }
 
         if (!OpenApp())
             return new IntegrationResult(true,
-                result.Message + " (configuração gravada; não consegui reabrir o Claude Desktop automaticamente).");
+                gravado!.Message + " (configuração gravada; não consegui reabrir o Claude Desktop automaticamente).");
+
+        // O app valida a configuração ao abrir; se ele voltar para o provedor antigo,
+        // é melhor dizer isso do que comemorar uma troca que não ficou.
+        if (!WaitForConfig(baseUrl, TimeSpan.FromSeconds(15)))
+            return new IntegrationResult(false,
+                "O Claude Desktop reabriu, mas voltou para o provedor anterior. "
+                + "Confira a URL e a chave em Configurações → Conexão do app.");
 
         return new IntegrationResult(true,
-            result.Message + " Claude Desktop foi reiniciado com o novo provedor.");
+            gravado!.Message.Replace(" Abra o app agora: ele lê esse endereço ao iniciar.", string.Empty)
+            + " Claude Desktop foi reiniciado com o novo provedor.");
+    }
+
+    /// <summary>Quantas vezes insistir na gravação antes de admitir a derrota.</summary>
+    private const int MaxWriteAttempts = 4;
+
+    /// <summary>A configuração gravada aponta para este gateway?</summary>
+    private bool ConfigPointsTo(string baseUrl) => IsConfigured(baseUrl);
+
+    /// <summary>Espera a configuração ficar estável no endereço pedido.</summary>
+    private bool WaitForConfig(string baseUrl, TimeSpan timeout)
+    {
+        var limite = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < limite)
+        {
+            if (ConfigPointsTo(baseUrl)) return true;
+            Thread.Sleep(500);
+        }
+        return ConfigPointsTo(baseUrl);
     }
 
     public IntegrationResult Restore()

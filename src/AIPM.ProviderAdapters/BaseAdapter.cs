@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AIPM.Core.Contracts;
 using AIPM.Core.Entities;
 
@@ -11,6 +12,19 @@ namespace AIPM.ProviderAdapters;
 public abstract class BaseAdapter : IProviderAdapter
 {
     protected readonly HttpClient Http;
+
+    /// <summary>
+    /// Teto para a resposta **começar**, aplicado só às sondagens de saúde
+    /// (<c>max_tokens</c> mínimo). O app Claude Desktop testa o gateway assim e
+    /// desiste em ~10 s: se o provedor pendurar, o teste do app falha, ele marca o
+    /// gateway como inalcançável e volta para o provedor antigo — foi o que fez a
+    /// troca "não pegar". Cortar em 9 s deixa o gateway responder dentro da janela
+    /// do app. Requisições normais seguem com o tempo que precisarem.
+    /// </summary>
+    private static readonly TimeSpan ProbeFirstResponseTimeout = TimeSpan.FromSeconds(9);
+
+    private static readonly Regex ProbeBody = new(
+        "\"max_tokens\"\\s*:\\s*[1-4]\\b", RegexOptions.Compiled);
 
     protected BaseAdapter(HttpClient? httpClient = null)
     {
@@ -74,8 +88,13 @@ public abstract class BaseAdapter : IProviderAdapter
             Content = new StringContent(requestBody, Encoding.UTF8, "application/json"),
         };
         ApplyAuth(request, apiKey);
-        using var response = await Http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        // Sondagem de saúde tem teto; requisição normal não.
+        using var probeCts = ProbeBody.IsMatch(requestBody)
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+            : null;
+        probeCts?.CancelAfter(ProbeFirstResponseTimeout);
+        using var response = await Http.SendAsync(request, probeCts?.Token ?? ct);
+        var body = await response.Content.ReadAsStringAsync(probeCts?.Token ?? ct);
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var h in response.Headers) headers[h.Key] = string.Join(", ", h.Value);
         foreach (var h in response.Content.Headers) headers[h.Key] = string.Join(", ", h.Value);

@@ -24,6 +24,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly IProviderRepository _providers;
     private readonly SessionInspector _sessions;
     private readonly ClaudeDesktopIntegrationService _desktop;
+    private readonly ICredentialRepository _credentials;
     private bool _syncingStartup;
     private string _gatewayUrl = "http://127.0.0.1:8765";
     private string _localKeyMasked = string.Empty;
@@ -45,7 +46,8 @@ public sealed class SettingsViewModel : ObservableObject
         ISettingsStore settings,
         IProviderRepository providers,
         SessionInspector sessions,
-        ClaudeDesktopIntegrationService desktop)
+        ClaudeDesktopIntegrationService desktop,
+        ICredentialRepository credentials)
     {
         _keyProvider = keyProvider;
         _integration = integration;
@@ -54,6 +56,7 @@ public sealed class SettingsViewModel : ObservableObject
         _providers = providers;
         _sessions = sessions;
         _desktop = desktop;
+        _credentials = credentials;
         ApplyClaudeCodeCommand = new RelayCommand(async () => await ApplyClaudeCodeAsync());
         RestoreClaudeCodeCommand = new RelayCommand(async () => await RestoreClaudeCodeAsync());
         ApplyVsCodeCommand = new RelayCommand(async () => await ApplyVsCodeAsync());
@@ -181,7 +184,7 @@ public sealed class SettingsViewModel : ObservableObject
             "Claude-3p → configLibrary",
             _desktop.IsConfigured(url),
             (_desktop.CurrentGatewayUrl() is { } current
-                ? $"Provedor gravado: {current}. Enquanto não for o gateway, as sessões do app não passam pelo AIPM."
+                ? $"Provedor gravado no app: {current}."
                 : "O app não tem provedor do tipo gateway configurado.")
             + (_desktop.AppliedHost() is { } inUse ? $" Em uso agora: {inUse}." : string.Empty)
             + (desktopRunning ? " O app está aberto: feche antes de aplicar, senão ele regrava o arquivo." : string.Empty)));
@@ -305,11 +308,47 @@ public sealed class SettingsViewModel : ObservableObject
         await RefreshAsync();
     }
 
+    /// <summary>
+    /// Aponta o Claude Desktop para o **provedor ativo** — endereço e chave do
+    /// provedor, não o gateway local. É o que o usuário escolhe na aba Provedores /
+    /// em Trocar API que precisa chegar na tela de Conexão do app.
+    /// </summary>
     public async Task ApplyDesktopAsync()
     {
-        var key = await _keyProvider.GetOrCreateAsync();
-        Status = _desktop.ApplyAndRestart(GatewayUrl, key).Message;
+        var active = await ActiveProviderAsync();
+        if (active is null)
+        {
+            Status = "Cadastre um provedor antes de apontar o Claude Desktop.";
+            return;
+        }
+
+        var key = await _credentials.GetKeyAsync(active.Id);
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            Status = $"{active.Name} não tem chave salva. Salve a chave em Provedores e tente de novo.";
+            return;
+        }
+
+        // O provedor Anthropic fala x-api-key; o esquema atual do arquivo é mantido
+        // para os demais, em vez de trocar por um palpite.
+        var scheme = active.Protocol == AIPM.Core.Entities.ProviderProtocol.AnthropicMessages ? "x-api-key" : null;
+
+        // Fechar e reabrir o app leva alguns segundos: fora da thread da interface.
+        Status = "Fechando o Claude Desktop, gravando a configuração e reabrindo...";
+        var url = active.BaseUrl;
+        var result = await Task.Run(() => _desktop.ApplyAndRestart(url, key, scheme));
+        Status = result.Message;
         await RefreshAsync();
+    }
+
+    /// <summary>Provedor ativo: o escolhido no roteamento ou o de menor prioridade.</summary>
+    private async Task<AIPM.Core.Entities.Provider?> ActiveProviderAsync()
+    {
+        var providers = await _providers.GetAllAsync();
+        var activeId = Guid.TryParse(await _settings.GetAsync("routing:primaryProviderId"), out var parsed)
+            ? parsed : Guid.Empty;
+        return providers.FirstOrDefault(p => p.Id == activeId)
+            ?? providers.Where(p => p.IsEnabled).OrderBy(p => p.Priority).FirstOrDefault();
     }
 
     public void RestoreDesktop()

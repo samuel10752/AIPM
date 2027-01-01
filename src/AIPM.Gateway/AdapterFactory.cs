@@ -19,7 +19,9 @@ public sealed class AdapterFactory
 
     public static IReadOnlyDictionary<ProviderProtocol, IProviderAdapter> CreateDefault()
     {
-        var http = new HttpClient();
+        // Conexão com prazo curto: provedor fora do ar tem de falhar rápido para o
+        // próximo da cadeia atender, em vez de segurar o cliente até o timeout geral.
+        var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
         return new Dictionary<ProviderProtocol, IProviderAdapter>
         {
             [ProviderProtocol.AnthropicMessages] = new AnthropicMessagesAdapter(http),

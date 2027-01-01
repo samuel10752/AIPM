@@ -14,14 +14,19 @@ public class ApiSwitcherTests : IDisposable
     private readonly InMemoryProviders _providers = new();
     private readonly InMemorySettings _settings = new();
     private readonly ClaudeCodeIntegrationService _integration;
+    private readonly ClaudeDesktopIntegrationService _desktop;
+    private readonly InMemoryCredentials _credentials = new();
     private readonly ApiSwitcherViewModel _viewModel;
 
     public ApiSwitcherTests()
     {
         _integration = new ClaudeCodeIntegrationService(
             Path.Combine(_root, "home"), Path.Combine(_root, "appdata"));
+        // executável nulo: o teste grava a configuração, mas nunca abre o Claude Desktop.
+        _desktop = new ClaudeDesktopIntegrationService(
+            Path.Combine(_root, "appdata"), () => false, () => null);
         _viewModel = new ApiSwitcherViewModel(
-            _providers, _settings, new GatewayKeyProvider(_settings), _integration);
+            _providers, _settings, new GatewayKeyProvider(_settings), _integration, _desktop, _credentials);
     }
 
     public void Dispose()
@@ -110,6 +115,48 @@ public class ApiSwitcherTests : IDisposable
         Assert.Contains("model = \"claude-opus-5-6\"", toml);
     }
 
+    /// <summary>
+    /// "Trocar API" tem de alcançar o app Claude Desktop: enquanto o JSON dele
+    /// apontava para o provedor, as sessões do app não passavam pelo gateway — e a
+    /// tela dizia que a troca tinha sido feita. O vínculo da origem também sai do
+    /// caminho, porque ele vence o modo manual no gateway.
+    /// </summary>
+    [Fact]
+    public async Task Trocar_API_aponta_o_Claude_Desktop_e_limpa_o_vinculo_da_origem()
+    {
+        Directory.CreateDirectory(_desktop.ConfigDirectory);
+        var desktopConfig = Path.Combine(_desktop.ConfigDirectory, "a2806656.json");
+        File.WriteAllText(desktopConfig, new JsonObject
+        {
+            ["inferenceProvider"] = "gateway",
+            ["inferenceGatewayBaseUrl"] = "https://provedor-antigo.exemplo.com",
+            ["inferenceGatewayApiKey"] = "chave-antiga",
+        }.ToJsonString());
+
+        var gama = new Provider
+        {
+            Name = "Provedor Gama",
+            BaseUrl = "https://gama.exemplo.com/v1",
+            Protocol = ProviderProtocol.OpenAiChatCompletions,
+            Priority = 1,
+        };
+        _providers.Providers.Add(gama);
+        await _credentials.SetKeyAsync(gama.Id, "chave-do-gama");
+        // Vínculo antigo da origem: sem apagar, o gateway continuaria nele.
+        await _settings.SetAsync("routing:origin:Claude Desktop", gama.Id.ToString());
+
+        await _viewModel.RefreshAsync();
+        _viewModel.SelectedProvider = gama;
+        await _viewModel.ApplyAllAsync();
+
+        var json = JsonNode.Parse(File.ReadAllText(desktopConfig))!.AsObject();
+        // Endereço e chave são os **do provedor escolhido**, não os do gateway local.
+        Assert.Equal("https://gama.exemplo.com/v1", json["inferenceGatewayBaseUrl"]!.GetValue<string>());
+        Assert.Equal("chave-do-gama", json["inferenceGatewayApiKey"]!.GetValue<string>());
+        Assert.Equal(string.Empty, await _settings.GetAsync("routing:origin:Claude Desktop"));
+        Assert.Contains("Claude Desktop", _viewModel.Status);
+    }
+
     [Fact]
     public async Task Sem_selecao_nao_altera_nada()
     {
@@ -149,6 +196,14 @@ public class ApiSwitcherTests : IDisposable
                     lista.Add(new ProviderModel { ProviderId = providerId, ModelId = id, IsEnabled = true });
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class InMemoryCredentials : ICredentialRepository
+    {
+        public Dictionary<Guid, string> Keys { get; } = new();
+        public Task<string?> GetKeyAsync(Guid providerId) => Task.FromResult(Keys.GetValueOrDefault(providerId));
+        public Task SetKeyAsync(Guid providerId, string plainTextKey) { Keys[providerId] = plainTextKey; return Task.CompletedTask; }
+        public Task DeleteAsync(Guid providerId) { Keys.Remove(providerId); return Task.CompletedTask; }
     }
 
     private sealed class InMemorySettings : ISettingsStore

@@ -47,6 +47,13 @@ public class WindowThemeTests
         });
     }
 
+    private sealed class EmptyCredentials : AIPM.Core.Contracts.ICredentialRepository
+    {
+        public Task<string?> GetKeyAsync(Guid providerId) => Task.FromResult<string?>(null);
+        public Task SetKeyAsync(Guid providerId, string plainTextKey) => Task.CompletedTask;
+        public Task DeleteAsync(Guid providerId) => Task.CompletedTask;
+    }
+
     private static ApiSwitcherViewModel CreateViewModel()
     {
         var root = Path.Combine(Path.GetTempPath(), "aipm-tema-" + Guid.NewGuid().ToString("N"));
@@ -54,7 +61,9 @@ public class WindowThemeTests
             new EmptyProviders(),
             new MemorySettings(),
             new GatewayKeyProvider(new MemorySettings()),
-            new ClaudeCodeIntegrationService(Path.Combine(root, "home"), Path.Combine(root, "appdata")));
+            new ClaudeCodeIntegrationService(Path.Combine(root, "home"), Path.Combine(root, "appdata")),
+            new ClaudeDesktopIntegrationService(Path.Combine(root, "appdata"), () => false, () => null),
+            new EmptyCredentials());
     }
 
     /// <summary>

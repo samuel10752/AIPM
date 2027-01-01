@@ -22,10 +22,20 @@ public class SettingsViewModelTests : IDisposable
         var startup = new StartupService(_startupKeyPath, "AIPM", () => @"C:\fake\AIPM.exe");
         _providers = new InMemoryProviders();
         _viewModel = new SettingsViewModel(new GatewayKeyProvider(_settings), _integration, startup, _settings, _providers,
-            new SessionInspector(), new ClaudeDesktopIntegrationService(Path.Combine(_root, "localappdata")));
+            new SessionInspector(),
+            new ClaudeDesktopIntegrationService(Path.Combine(_root, "localappdata"), () => false, () => null),
+            new InMemoryCredentials());
     }
 
     private readonly InMemoryProviders _providers;
+
+    private sealed class InMemoryCredentials : ICredentialRepository
+    {
+        public Dictionary<Guid, string> Keys { get; } = new();
+        public Task<string?> GetKeyAsync(Guid providerId) => Task.FromResult(Keys.GetValueOrDefault(providerId));
+        public Task SetKeyAsync(Guid providerId, string plainTextKey) { Keys[providerId] = plainTextKey; return Task.CompletedTask; }
+        public Task DeleteAsync(Guid providerId) { Keys.Remove(providerId); return Task.CompletedTask; }
+    }
     private readonly ClaudeCodeIntegrationService _integration;
 
     private readonly string _startupKeyPath;
